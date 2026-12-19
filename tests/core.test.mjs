@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   AllKeysExhaustedError,
   ProviderManager,
+  STORAGE_KEY_PROVIDERS,
   classifyRateLimitError,
   createMemoryStorage,
   parseLLMJson,
@@ -206,4 +207,137 @@ test('topics.js caps usedTopics at 80, tracks totalCompleted, and slices sliding
 
   const fallbackTopic = normalizeTopicResponse({ ok: false, data: null, rawText: 'Hallo!' }, 'shopping');
   assert.equal(fallbackTopic.openingReply, 'Hallo!');
+});
+
+test('parseLLMJson strips <think> reasoning blocks before parsing JSON', () => {
+  const withThink = parseLLMJson(
+    '<think>Let me craft a reply with {braces} inside reasoning.</think>\n{"reply":"Bonjour!","translation":"Привет!","hints":["Salut"]}'
+  );
+  assert.equal(withThink.ok, true);
+  assert.equal(withThink.data.reply, 'Bonjour!');
+});
+
+test('ProviderManager auto-migrates deprecated stored models while preserving custom ones', () => {
+  const storage = createMemoryStorage();
+  storage.setItem(
+    STORAGE_KEY_PROVIDERS,
+    JSON.stringify({
+      primaryProvider: 'gemini',
+      models: {
+        gemini: 'gemini-2.5-flash',
+        groq: 'llama-3.3-70b-versatile',
+      },
+      autoFailover: true,
+      keys: [],
+    })
+  );
+
+  const pm = new ProviderManager({ storage });
+  assert.equal(pm.getState().models.gemini, 'gemini-3.5-flash-lite');
+  assert.equal(pm.getState().models.groq, 'openai/gpt-oss-120b');
+
+  const persisted = JSON.parse(storage.getItem(STORAGE_KEY_PROVIDERS));
+  assert.equal(persisted.models.gemini, 'gemini-3.5-flash-lite');
+  assert.equal(persisted.models.groq, 'openai/gpt-oss-120b');
+
+  // Custom non-deprecated models must remain untouched
+  storage.setItem(
+    STORAGE_KEY_PROVIDERS,
+    JSON.stringify({
+      primaryProvider: 'groq',
+      models: {
+        gemini: 'gemini-3.5-pro-custom',
+        groq: 'qwen/qwen3.8-27b',
+      },
+      autoFailover: true,
+      keys: [],
+    })
+  );
+  const pmCustom = new ProviderManager({ storage });
+  assert.equal(pmCustom.getState().models.gemini, 'gemini-3.5-pro-custom');
+  assert.equal(pmCustom.getState().models.groq, 'qwen/qwen3.8-27b');
+});
+
+test('Gemini 3.5 strips models/ prefix, omits temperature, and ignores thought parts', async () => {
+  const storage = createMemoryStorage();
+  let capturedUrl = '';
+  let capturedBody = null;
+
+  const fakeFetch = async (url, init) => {
+    capturedUrl = url;
+    capturedBody = JSON.parse(init.body);
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'Internal thinking text' },
+                  { text: '{"reply":"Hola!","translation":"Привет!","hints":["Buenos días"]}' },
+                ],
+              },
+            },
+          ],
+        }),
+    };
+  };
+
+  const pm = new ProviderManager({ storage, fetchImpl: fakeFetch });
+  pm.addKey({ provider: 'gemini', label: 'G1', apiKey: 'AIza-test' });
+  pm.setModel('gemini', 'models/gemini-3.5-flash-lite');
+
+  const res = await pm.generateJSON({
+    systemPrompt: 'Respond in JSON',
+    messages: [{ role: 'user', content: 'Hi' }],
+  });
+
+  assert.match(capturedUrl, /\/models\/gemini-3\.5-flash-lite:generateContent$/);
+  assert.equal('temperature' in capturedBody.generationConfig, false);
+  assert.equal(capturedBody.generationConfig.responseMimeType, 'application/json');
+  assert.equal(res.ok, true);
+  assert.equal(res.data.reply, 'Hola!');
+});
+
+test('Groq GPT-OSS sends low reasoning_effort and hidden reasoning_format', async () => {
+  const storage = createMemoryStorage();
+  let capturedBody = null;
+
+  const fakeFetch = async (_url, init) => {
+    capturedBody = JSON.parse(init.body);
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () =>
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: '{"reply":"Ciao!","translation":"Привет!","hints":["Come stai?"]}',
+              },
+            },
+          ],
+        }),
+    };
+  };
+
+  const pm = new ProviderManager({ storage, fetchImpl: fakeFetch });
+  pm.setPrimaryProvider('groq');
+  pm.addKey({ provider: 'groq', label: 'Q1', apiKey: 'gsk-test' });
+
+  const res = await pm.generateJSON({
+    systemPrompt: 'Respond in JSON',
+    messages: [{ role: 'user', content: 'Hi' }],
+  });
+
+  assert.equal(capturedBody.model, 'openai/gpt-oss-120b');
+  assert.equal(capturedBody.reasoning_effort, 'low');
+  assert.equal(capturedBody.reasoning_format, 'hidden');
+  assert.deepEqual(capturedBody.response_format, { type: 'json_object' });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.reply, 'Ciao!');
 });

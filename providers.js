@@ -11,17 +11,28 @@ export const PROVIDER_META = {
     id: 'gemini',
     name: 'Gemini',
     fullName: 'Google AI Studio (Gemini)',
-    defaultModel: 'gemini-2.5-flash',
-    modelHint: 'e.g. gemini-2.5-flash, gemini-2.5-flash-lite',
+    defaultModel: 'gemini-3.5-flash-lite',
+    modelHint: 'напр., gemini-3.5-flash-lite',
     keyPlaceholder: 'AIza...',
   },
   groq: {
     id: 'groq',
     name: 'Groq',
     fullName: 'Groq Cloud',
-    defaultModel: 'llama-3.3-70b-versatile',
-    modelHint: 'e.g. llama-3.3-70b-versatile, llama-3.1-8b-instant',
+    defaultModel: 'openai/gpt-oss-120b',
+    modelHint: 'напр., openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b',
     keyPlaceholder: 'gsk_...',
+  },
+};
+
+const DEPRECATED_MODEL_MIGRATIONS = {
+  gemini: {
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  },
+  groq: {
+    'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+    'llama-3.1-8b-instant': 'openai/gpt-oss-20b',
   },
 };
 
@@ -114,7 +125,7 @@ export function parseLLMJson(rawText) {
     return { ok: false, data: null, rawText: rawText || '', error: 'Empty model response' };
   }
 
-  let cleaned = rawText.trim();
+  let cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
   // Strip fenced markdown blocks such as ```json ... ``` or ``` ... ```
   const fenceMatch = cleaned.match(/```(?:json|JSON)?\s*([\s\S]*?)```/);
@@ -356,22 +367,44 @@ export class ProviderManager {
       if (!raw) return this._defaultState();
       const parsed = JSON.parse(raw);
       const base = this._defaultState();
+      let geminiModel =
+        typeof parsed.models?.gemini === 'string' && parsed.models.gemini.trim()
+          ? parsed.models.gemini.trim()
+          : base.models.gemini;
+      let groqModel =
+        typeof parsed.models?.groq === 'string' && parsed.models.groq.trim()
+          ? parsed.models.groq.trim()
+          : base.models.groq;
+
+      let migrated = false;
+      const geminiMigration = DEPRECATED_MODEL_MIGRATIONS.gemini[geminiModel.toLowerCase()];
+      if (geminiMigration) {
+        geminiModel = geminiMigration;
+        migrated = true;
+      }
+      const groqMigration = DEPRECATED_MODEL_MIGRATIONS.groq[groqModel.toLowerCase()];
+      if (groqMigration) {
+        groqModel = groqMigration;
+        migrated = true;
+      }
+
       const merged = {
         primaryProvider: parsed.primaryProvider === 'groq' ? 'groq' : 'gemini',
         models: {
-          gemini:
-            typeof parsed.models?.gemini === 'string' && parsed.models.gemini.trim()
-              ? parsed.models.gemini.trim()
-              : base.models.gemini,
-          groq:
-            typeof parsed.models?.groq === 'string' && parsed.models.groq.trim()
-              ? parsed.models.groq.trim()
-              : base.models.groq,
+          gemini: geminiModel,
+          groq: groqModel,
         },
         autoFailover: parsed.autoFailover !== false,
         keys: Array.isArray(parsed.keys) ? parsed.keys.map((k) => this._normalizeKey(k)) : [],
       };
       this._refreshStateDatesAndCooldowns(merged);
+      if (migrated) {
+        try {
+          this.storage.setItem(STORAGE_KEY_PROVIDERS, JSON.stringify(merged));
+        } catch {
+          // ignore quota errors in restricted browsers
+        }
+      }
       return merged;
     } catch {
       return this._defaultState();
@@ -594,8 +627,9 @@ export class ProviderManager {
    * Direct REST call to Google AI Studio Gemini generateContent endpoint.
    */
   async _callGemini({ apiKey, model, systemPrompt, messages, jsonMode = true }) {
+    const cleanModel = String(model || '').trim().replace(/^models\//i, '');
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
+      cleanModel
     )}:generateContent`;
 
     const contents = messages.map((msg) => ({
@@ -603,15 +637,18 @@ export class ProviderManager {
       parts: [{ text: String(msg.content || '') }],
     }));
 
+    const isGemini35 = /^gemini-3\.5/i.test(cleanModel);
+    const generationConfig = {
+      ...(isGemini35 ? {} : { temperature: 0.75 }),
+      ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+    };
+
     const payload = {
       systemInstruction: {
         parts: [{ text: systemPrompt }],
       },
       contents,
-      generationConfig: {
-        temperature: 0.75,
-        ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
-      },
+      ...(Object.keys(generationConfig).length > 0 ? { generationConfig } : {}),
     };
 
     const response = await this.fetchImpl(endpoint, {
@@ -651,7 +688,10 @@ export class ProviderManager {
 
     const parts = bodyJson?.candidates?.[0]?.content?.parts;
     const text = Array.isArray(parts)
-      ? parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('')
+      ? parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('')
       : '';
 
     if (!text.trim()) {
@@ -670,8 +710,9 @@ export class ProviderManager {
    */
   async _callGroq({ apiKey, model, systemPrompt, messages, jsonMode = true }) {
     const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+    const isGptOss = /gpt-oss/i.test(model);
 
-    const buildBody = (useJsonObject) => ({
+    const buildBody = (useJsonObject, useReasoningParams = isGptOss) => ({
       model,
       temperature: 0.75,
       messages: [
@@ -681,17 +722,18 @@ export class ProviderManager {
           content: String(m.content || ''),
         })),
       ],
+      ...(useReasoningParams ? { reasoning_effort: 'low', reasoning_format: 'hidden' } : {}),
       ...(useJsonObject ? { response_format: { type: 'json_object' } } : {}),
     });
 
-    const execute = async (useJsonObject) => {
+    const execute = async (useJsonObject, useReasoningParams) => {
       const response = await this.fetchImpl(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify(buildBody(useJsonObject)),
+        body: JSON.stringify(buildBody(useJsonObject, useReasoningParams)),
       });
 
       const bodyText = await response.text();
@@ -732,17 +774,17 @@ export class ProviderManager {
     };
 
     try {
-      return await execute(jsonMode);
+      return await execute(jsonMode, isGptOss);
     } catch (err) {
-      // Some Groq models occasionally fail strict json_object validation on tricky unicode;
-      // fall back once to prompt-enforced JSON so the user's turn succeeds smoothly.
-      if (
-        jsonMode &&
-        err instanceof ProviderRequestError &&
-        err.status === 400 &&
-        /json_validate_failed|json/i.test(`${err.code} ${err.message}`)
-      ) {
-        return await execute(false);
+      // Some Groq models occasionally reject strict json_object validation or reasoning params;
+      // fall back once cleanly without the rejected parameter(s) so the user's turn succeeds.
+      if (err instanceof ProviderRequestError && err.status === 400) {
+        const detail = `${err.code} ${err.message}`;
+        const badJson = jsonMode && /json_validate_failed|json/i.test(detail);
+        const badReasoning = isGptOss && /reasoning/i.test(detail);
+        if (badJson || badReasoning) {
+          return await execute(badJson ? false : jsonMode, badReasoning ? false : isGptOss);
+        }
       }
       throw err;
     }

@@ -1,5 +1,5 @@
 /* Parla Service Worker — Static App Shell Cache with Clean Versioning */
-const CACHE_VERSION = 'parla-shell-v2';
+const CACHE_VERSION = 'parla-shell-v3';
 
 const APP_SHELL_ASSETS = [
   './',

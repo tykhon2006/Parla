@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="ru" data-theme="system">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <title>Parla — ИИ-диалоги для практики языков</title>
+    <meta
+      name="description"
+      content="Персональное Progressive Web App для практики разговорного иностранного языка в ролевых диалогах с ИИ, голосовым вводом, разбором ошибок и автопереключением провайдеров."
+    />
+    <meta property="og:title" content="Parla — ИИ-диалоги для практики языков" />
+    <meta
+      property="og:description"
+      content="Практика разговорного иностранного языка через ролевые диалоги с ИИ, голосовым вводом, разбором ошибок и автопереключением API-ключей."
+    />
+    <meta property="og:type" content="website" />
+
+    <!-- PWA & iOS Standalone Meta Tags (relative paths only for GitHub Pages) -->
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#F6F8FA" id="meta-theme-color" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Parla" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230D7A5F'/%3E%3Crect x='14' y='16' width='36' height='26' rx='11' fill='%23ffffff'/%3E%3Cpath d='M22 40 L16 50 L30 42 Z' fill='%23ffffff'/%3E%3Crect x='23' y='25' width='3.5' height='8' rx='1.75' fill='%230D7A5F'/%3E%3Crect x='30.25' y='21' width='3.5' height='16' rx='1.75' fill='%230D7A5F'/%3E%3Crect x='37.5' y='24' width='3.5' height='10' rx='1.75' fill='%230D7A5F'/%3E%3C/svg%3E"
+    />
+
+    <!-- Typography: Fraunces (display), Plus Jakarta Sans (UI/body), JetBrains Mono (metrics/keys) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Apply stored theme before paint to prevent theme flash -->
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('parla_settings_v1');
+          var theme = raw ? JSON.parse(raw).theme : 'system';
+          if (theme === 'light' || theme === 'dark' || theme === 'system') {
+            document.documentElement.setAttribute('data-theme', theme);
+          }
+        } catch (e) {}
+      })();
+    </script>
+
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Offline indicator (hidden while online) -->
+      <div id="offline-banner" class="offline-banner" role="status" hidden>
+        <span class="offline-banner__text">Офлайн-режим — интерфейс доступен из кэша, но для ответов ИИ нужен интернет.</span>
+      </div>
+
+      <!-- ================================================================
+           VIEW 1: HOME
+           ================================================================ -->
+      <section id="view-home" class="view view--home" aria-label="Главная">
+        <header class="topbar">
+          <div class="topbar__left">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 64 64" fill="none">
+                <rect width="64" height="64" rx="16" fill="currentColor" />
+                <rect x="14" y="16" width="36" height="26" rx="11" fill="var(--surface-elevated)" />
+                <path d="M22 40 L16 50 L30 42 Z" fill="var(--surface-elevated)" />
+                <rect x="23" y="25" width="3.5" height="8" rx="1.75" fill="currentColor" />
+                <rect x="30.25" y="21" width="3.5" height="16" rx="1.75" fill="currentColor" />
+                <rect x="37.5" y="24" width="3.5" height="10" rx="1.75" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="brand-name">Parla</span>
+          </div>
+          <div class="topbar__right">
+            <button
+              type="button"
+              id="btn-pwa-install"
+              class="btn btn--subtle btn--compact"
+              hidden
+            >
+              Установить
+            </button>
+            <button
+              type="button"
+              id="btn-theme-toggle-home"
+              class="icon-btn"
+              aria-label="Переключить тему оформления"
+              title="Переключить тему оформления"
+            ></button>
+            <button
+              type="button"
+              id="btn-open-settings-home"
+              class="btn btn--subtle btn--compact"
+              aria-label="Открыть настройки"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+              <span>Настройки</span>
+            </button>
+          </div>
+        </header>
+
+        <main class="home-main">
+          <div class="home-grid">
+            <div class="home-hero">
+              <p class="home-meta" id="home-summary-line">Английский · B1 · Объяснения: Русский</p>
+              <h1 class="home-title">Практикуйте живую речь в реальных ситуациях.</h1>
+              <p class="home-subtitle">
+                Каждая сессия придумывает новый ролевой сценарий под ваш уровень — с озвучкой ответов, бережным разбором ошибок и автоматическим переключением API.
+              </p>
+
+              <div class="home-actions">
+                <button type="button" id="btn-start-random" class="btn btn--primary btn--hero">
+                  <span class="btn__label" id="btn-start-random-label">Начать случайный диалог</span>
+                  <svg class="btn__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                </button>
+
+                <button type="button" id="btn-resume-dialogue" class="btn btn--ghost" hidden>
+                  Продолжить текущий диалог
+                </button>
+              </div>
+
+              <div id="home-setup-notice" class="notice-box" hidden>
+                <div class="notice-box__body">
+                  <strong class="notice-box__title">Для начала нужен API-ключ</strong>
+                  <p class="notice-box__text">
+                    Добавьте ключ Google AI Studio (Gemini) или Groq в настройках. Ключи хранятся только в этом браузере.
+                  </p>
+                </div>
+                <button type="button" id="btn-setup-keys" class="btn btn--subtle btn--compact">
+                  Настроить ключи
+                </button>
+              </div>
+
+              <div id="home-exhausted-banner" class="retry-banner" role="alert" hidden>
+                <div class="retry-banner__content">
+                  <strong class="retry-banner__title">Лимит всех добавленных API-ключей временно исчерпан</strong>
+                  <p class="retry-banner__text" id="home-exhausted-text">
+                    Минутные лимиты обычно сбрасываются примерно через 1 минуту, а дневные — раз в сутки.
+                  </p>
+                </div>
+                <div class="retry-banner__actions">
+                  <button type="button" id="btn-home-retry" class="btn btn--primary btn--compact">Повторить</button>
+                  <button type="button" id="btn-home-manage-keys" class="btn btn--subtle btn--compact">Управление ключами</button>
+                </div>
+              </div>
+            </div>
+
+            <aside class="home-panel" aria-label="Сводка настроек практики">
+              <div class="home-panel__header">
+                <h2 class="home-panel__title">Текущий профиль практики</h2>
+                <button type="button" id="btn-edit-profile" class="text-link">Изменить</button>
+              </div>
+
+              <dl class="profile-list">
+                <div class="profile-row">
+                  <dt class="profile-row__label">Изучаемый язык</dt>
+                  <dd class="profile-row__value" id="profile-target-lang">Английский (en-US)</dd>
+                </div>
+                <div class="profile-row">
+                  <dt class="profile-row__label">Уровень CEFR</dt>
+                  <dd class="profile-row__value" id="profile-cefr">B1 · Средний</dd>
+                </div>
+                <div class="profile-row">
+                  <dt class="profile-row__label">Язык объяснений</dt>
+                  <dd class="profile-row__value" id="profile-native-lang">Русский</dd>
+                </div>
+                <div class="profile-row">
+                  <dt class="profile-row__label">Озвучка и скорость</dt>
+                  <dd class="profile-row__value" id="profile-voice">Автоозвучка вкл. · 1.0x</dd>
+                </div>
+                <div class="profile-row">
+                  <dt class="profile-row__label">Пул ИИ-провайдеров</dt>
+                  <dd class="profile-row__value" id="profile-providers">Ключи ещё не добавлены</dd>
+                </div>
+                <div class="profile-row">
+                  <dt class="profile-row__label">Уникальных тем пройдено</dt>
+                  <dd class="profile-row__value mono-num" id="profile-topics-count">0</dd>
+                </div>
+              </dl>
+            </aside>
+          </div>
+        </main>
+      </section>
+
+      <!-- ================================================================
+           VIEW 2: DIALOGUE CHAT
+           ================================================================ -->
+      <section id="view-chat" class="view view--chat" aria-label="Ролевой диалог" hidden>
+        <header class="topbar topbar--chat">
+          <div class="topbar__left">
+            <button
+              type="button"
+              id="btn-chat-back"
+              class="icon-btn"
+              aria-label="На главную"
+              title="На главную"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <div class="chat-header-meta">
+              <button
+                type="button"
+                id="btn-toggle-scenario"
+                class="chat-title-trigger"
+                aria-expanded="true"
+                aria-controls="scenario-banner"
+              >
+                <span class="chat-title-trigger__text" id="chat-header-title">Диалог</span>
+                <svg class="chat-title-trigger__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <span class="chat-provider-line" id="chat-provider-badge">Gemini · gemini-2.5-flash</span>
+            </div>
+          </div>
+
+          <div class="topbar__right">
+            <button
+              type="button"
+              id="btn-autospeak-toggle"
+              class="icon-btn"
+              aria-pressed="true"
+              aria-label="Переключить автоозвучку ответов ИИ"
+              title="Автоозвучка ответов ИИ"
+            ></button>
+            <button type="button" id="btn-end-dialogue" class="btn btn--subtle btn--compact">
+              Завершить диалог
+            </button>
+            <button
+              type="button"
+              id="btn-open-settings-chat"
+              class="icon-btn"
+              aria-label="Открыть настройки"
+              title="Настройки"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- Collapsible Scenario Banner -->
+        <div id="scenario-banner" class="scenario-banner">
+          <div class="scenario-banner__inner">
+            <div class="scenario-banner__details">
+              <div class="scenario-detail">
+                <span class="scenario-detail__label">Собеседник</span>
+                <span class="scenario-detail__value" id="scenario-ai-role">—</span>
+              </div>
+              <div class="scenario-detail">
+                <span class="scenario-detail__label">Ваша цель</span>
+                <span class="scenario-detail__value" id="scenario-user-goal">—</span>
+              </div>
+            </div>
+            <button type="button" id="btn-different-topic" class="btn btn--subtle btn--compact">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Другая тема</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Message List -->
+        <main id="chat-messages" class="chat-thread" aria-live="polite" aria-label="Сообщения диалога">
+          <!-- Messages rendered dynamically via app.js -->
+        </main>
+
+        <!-- Retry Banner when all keys are exhausted -->
+        <div id="chat-exhausted-banner" class="retry-banner retry-banner--chat" role="alert" hidden>
+          <div class="retry-banner__content">
+            <strong class="retry-banner__title">Лимит всех API-ключей временно исчерпан</strong>
+            <p class="retry-banner__text" id="chat-exhausted-text">
+              Ваше сообщение осталось в поле ввода ниже. Минутные лимиты обычно сбрасываются через ~1 минуту, дневные — раз в сутки.
+            </p>
+          </div>
+          <div class="retry-banner__actions">
+            <button type="button" id="btn-chat-retry" class="btn btn--primary btn--compact">Повторить</button>
+            <button type="button" id="btn-chat-manage-keys" class="btn btn--subtle btn--compact">Ключи</button>
+          </div>
+        </div>
+
+        <!-- Reply Hints Drawer -->
+        <div id="hints-drawer" class="hints-drawer" hidden>
+          <div class="hints-drawer__inner">
+            <div class="hints-drawer__header">
+              <span class="hints-drawer__label">Варианты ответа (нажмите, чтобы вставить)</span>
+              <button type="button" id="btn-close-hints" class="text-link">Скрыть</button>
+            </div>
+            <div id="hints-list" class="hints-list"></div>
+          </div>
+        </div>
+
+        <!-- Bottom Composer Docked inside 100dvh -->
+        <footer class="composer">
+          <div class="composer__inner">
+            <div class="composer__top-row">
+              <button
+                type="button"
+                id="btn-suggest-reply"
+                class="btn btn--subtle btn--compact"
+                aria-expanded="false"
+                aria-controls="hints-drawer"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 18h6"></path>
+                  <path d="M10 22h4"></path>
+                  <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"></path>
+                </svg>
+                <span>Подсказать ответ</span>
+              </button>
+
+              <p id="stt-fallback-hint" class="stt-hint" hidden>
+                Распознавание речи недоступно в этом браузере — нажмите кнопку микрофона на клавиатуре для диктовки.
+              </p>
+              <span id="stt-recording-status" class="stt-status" hidden>Слушаю… нажмите на микрофон, чтобы остановить</span>
+            </div>
+
+            <div class="composer__input-row">
+              <button
+                type="button"
+                id="btn-mic"
+                class="mic-btn"
+                aria-label="Начать запись голоса"
+                aria-pressed="false"
+                title="Нажмите, чтобы говорить"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" y1="19" x2="12" y2="23"></line>
+                  <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+              </button>
+
+              <label for="chat-input" class="sr-only">Напишите или продиктуйте ответ</label>
+              <textarea
+                id="chat-input"
+                class="composer__textarea"
+                rows="1"
+                placeholder="Напишите или продиктуйте ответ…"
+                autocomplete="off"
+                autocorrect="on"
+                spellcheck="false"
+              ></textarea>
+
+              <button
+                type="button"
+                id="btn-send"
+                class="send-btn"
+                aria-label="Отправить сообщение"
+                title="Отправить сообщение"
+                disabled
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3: SETTINGS
+           ================================================================ -->
+      <section id="view-settings" class="view view--settings" aria-label="Настройки" hidden>
+        <header class="topbar">
+          <div class="topbar__left">
+            <button
+              type="button"
+              id="btn-settings-back"
+              class="icon-btn"
+              aria-label="Назад"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <h1 class="topbar__title">Настройки</h1>
+          </div>
+          <div class="topbar__right">
+            <button
+              type="button"
+              id="btn-theme-toggle-settings"
+              class="icon-btn"
+              aria-label="Переключить тему оформления"
+              title="Переключить тему оформления"
+            ></button>
+          </div>
+        </header>
+
+        <main class="settings-main">
+          <div class="settings-container">
+            <!-- Section 1: Languages & CEFR -->
+            <section class="settings-section" aria-labelledby="sec-lang-heading">
+              <h2 id="sec-lang-heading" class="settings-section__title">Язык и уровень</h2>
+
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="select-target-lang" class="field__label">Изучаемый язык</label>
+                  <select id="select-target-lang" class="input-control"></select>
+                  <p class="field__hint" id="target-lang-bcp-hint">Локаль речи: en-US</p>
+                </div>
+
+                <div class="field">
+                  <label for="select-native-lang" class="field__label">Объяснения и переводы</label>
+                  <select id="select-native-lang" class="input-control"></select>
+                  <p class="field__hint">Используется для целей сценария, исправлений и итогов.</p>
+                </div>
+              </div>
+
+              <div class="field">
+                <span class="field__label" id="cefr-group-label">Уровень CEFR</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="cefr-group-label" id="cefr-segmented">
+                  <button type="button" class="segmented__btn" data-cefr="A1" role="radio" aria-checked="false">A1</button>
+                  <button type="button" class="segmented__btn" data-cefr="A2" role="radio" aria-checked="false">A2</button>
+                  <button type="button" class="segmented__btn" data-cefr="B1" role="radio" aria-checked="true">B1</button>
+                  <button type="button" class="segmented__btn" data-cefr="B2" role="radio" aria-checked="false">B2</button>
+                  <button type="button" class="segmented__btn" data-cefr="C1" role="radio" aria-checked="false">C1</button>
+                </div>
+                <p class="field__hint" id="cefr-description"></p>
+              </div>
+            </section>
+
+            <!-- Section 2: Voice, Context & Appearance -->
+            <section class="settings-section" aria-labelledby="sec-voice-heading">
+              <h2 id="sec-voice-heading" class="settings-section__title">Голос, контекст и тема</h2>
+
+              <div class="field">
+                <div class="field__row-header">
+                  <span class="field__label" id="speed-group-label">Базовая скорость озвучки</span>
+                  <button type="button" id="btn-test-voice" class="text-link">Проверить голос</button>
+                </div>
+                <div class="segmented" role="radiogroup" aria-labelledby="speed-group-label" id="speed-segmented">
+                  <button type="button" class="segmented__btn" data-speed="0.75" role="radio" aria-checked="false">0.75x</button>
+                  <button type="button" class="segmented__btn" data-speed="1" role="radio" aria-checked="true">1.0x</button>
+                  <button type="button" class="segmented__btn" data-speed="1.15" role="radio" aria-checked="false">1.15x</button>
+                </div>
+              </div>
+
+              <label class="toggle-row" for="toggle-autospeak">
+                <span class="toggle-row__info">
+                  <span class="toggle-row__title">Автоматически озвучивать ответы ИИ</span>
+                  <span class="toggle-row__desc">Каждая новая реплика ИИ будет зачитываться вслух на изучаемом языке.</span>
+                </span>
+                <input type="checkbox" id="toggle-autospeak" class="switch-input" checked />
+              </label>
+
+              <div class="field">
+                <div class="field__row-header">
+                  <label for="range-window-size" class="field__label">Скользящее окно контекста</label>
+                  <span class="mono-num field__value" id="window-size-value">8 сообщений</span>
+                </div>
+                <input
+                  type="range"
+                  id="range-window-size"
+                  class="range-input"
+                  min="4"
+                  max="16"
+                  step="1"
+                  value="8"
+                />
+                <p class="field__hint">
+                  Вся переписка хранится локально; в API отправляются только последние N сообщений для экономии токенов.
+                </p>
+              </div>
+
+              <div class="field">
+                <span class="field__label" id="theme-group-label">Тема оформления</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="theme-group-label" id="theme-segmented">
+                  <button type="button" class="segmented__btn" data-theme-choice="system" role="radio" aria-checked="true">Системная</button>
+                  <button type="button" class="segmented__btn" data-theme-choice="light" role="radio" aria-checked="false">Светлая</button>
+                  <button type="button" class="segmented__btn" data-theme-choice="dark" role="radio" aria-checked="false">Тёмная</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Section 3: AI Providers & Key Pool -->
+            <section class="settings-section" aria-labelledby="sec-providers-heading">
+              <h2 id="sec-providers-heading" class="settings-section__title">ИИ-провайдеры и автопереключение</h2>
+
+              <div class="field">
+                <span class="field__label" id="primary-provider-label">Основной провайдер</span>
+                <div class="segmented" role="radiogroup" aria-labelledby="primary-provider-label" id="provider-segmented">
+                  <button type="button" class="segmented__btn" data-provider="gemini" role="radio" aria-checked="true">Google AI Studio (Gemini)</button>
+                  <button type="button" class="segmented__btn" data-provider="groq" role="radio" aria-checked="false">Groq</button>
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="field">
+                  <div class="field__row-header">
+                    <label for="input-model-gemini" class="field__label">ID модели Gemini</label>
+                    <button type="button" id="btn-reset-model-gemini" class="text-link">Сбросить</button>
+                  </div>
+                  <input
+                    type="text"
+                    id="input-model-gemini"
+                    class="input-control input-control--mono"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                  <p class="field__hint">Можно указать любую (напр., gemini-2.5-flash, gemini-2.5-flash-lite)</p>
+                </div>
+
+                <div class="field">
+                  <div class="field__row-header">
+                    <label for="input-model-groq" class="field__label">ID модели Groq</label>
+                    <button type="button" id="btn-reset-model-groq" class="text-link">Сбросить</button>
+                  </div>
+                  <input
+                    type="text"
+                    id="input-model-groq"
+                    class="input-control input-control--mono"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                  <p class="field__hint">Можно указать любую (напр., llama-3.3-70b-versatile, llama-3.1-8b-instant)</p>
+                </div>
+              </div>
+
+              <label class="toggle-row" for="toggle-autofailover">
+                <span class="toggle-row__info">
+                  <span class="toggle-row__title">Автоматически менять ключ или провайдера при лимите</span>
+                  <span class="toggle-row__desc">
+                    Временно ставит ключ с исчерпанной квотой на паузу и повторяет запрос через следующий ключ без потери сообщения.
+                  </span>
+                </span>
+                <input type="checkbox" id="toggle-autofailover" class="switch-input" checked />
+              </label>
+
+              <!-- Add API Key Form -->
+              <form id="form-add-key" class="key-add-form" novalidate>
+                <h3 class="subsection-title">Добавить API-ключ</h3>
+                <p class="field__hint">
+                  Хранится исключительно в localStorage вашего браузера. Запросы идут напрямую к Google или Groq.
+                </p>
+
+                <div class="key-form-grid">
+                  <div class="field">
+                    <label for="add-key-provider" class="field__label">Провайдер</label>
+                    <select id="add-key-provider" class="input-control">
+                      <option value="gemini">Google AI Studio (Gemini)</option>
+                      <option value="groq">Groq</option>
+                    </select>
+                  </div>
+
+                  <div class="field">
+                    <label for="add-key-label" class="field__label">Название (необязательно)</label>
+                    <input
+                      type="text"
+                      id="add-key-label"
+                      class="input-control"
+                      placeholder="Например, Личный бесплатный"
+                      maxlength="40"
+                    />
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="add-key-secret" class="field__label">API-ключ</label>
+                  <div class="secret-input-wrap">
+                    <input
+                      type="password"
+                      id="add-key-secret"
+                      class="input-control input-control--mono"
+                      placeholder="AIza..."
+                      autocomplete="off"
+                      spellcheck="false"
+                      required
+                    />
+                    <button
+                      type="button"
+                      id="btn-toggle-secret"
+                      class="btn btn--subtle btn--compact"
+                      aria-label="Показать API-ключ"
+                    >
+                      Показать
+                    </button>
+                  </div>
+                  <p id="add-key-error" class="field__error" role="alert" hidden></p>
+                </div>
+
+                <button type="submit" class="btn btn--primary btn--compact">Добавить ключ в пул</button>
+              </form>
+
+              <!-- Saved Key Pool -->
+              <div class="key-pool-header">
+                <h3 class="subsection-title">Пул ключей по приоритету</h3>
+                <button type="button" id="btn-clear-cooldowns" class="text-link" hidden>
+                  Сбросить паузы
+                </button>
+              </div>
+              <div id="key-pool-list" class="key-pool-list">
+                <!-- Rendered dynamically -->
+              </div>
+            </section>
+
+            <!-- Section 4: Topic History -->
+            <section class="settings-section" aria-labelledby="sec-history-heading">
+              <h2 id="sec-history-heading" class="settings-section__title">История тем</h2>
+              <div class="history-row">
+                <div>
+                  <p class="history-row__stat">
+                    <strong class="mono-num" id="settings-topics-count">0</strong> уникальных тем пройдено
+                  </p>
+                  <p class="field__hint">
+                    До 80 последних названий отправляются в ИИ, чтобы сценарии не повторялись.
+                  </p>
+                </div>
+
+                <div class="history-row__actions" id="reset-history-controls">
+                  <button type="button" id="btn-reset-history" class="btn btn--danger-subtle btn--compact">
+                    Сбросить историю тем
+                  </button>
+                  <div id="reset-history-confirm" class="inline-confirm" hidden>
+                    <span class="inline-confirm__label">Очистить всю историю?</span>
+                    <button type="button" id="btn-confirm-reset-history" class="btn btn--danger btn--compact">Да, очистить</button>
+                    <button type="button" id="btn-cancel-reset-history" class="btn btn--subtle btn--compact">Отмена</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </section>
+
+      <!-- ================================================================
+           MODAL: END-OF-SESSION SUMMARY
+           ================================================================ -->
+      <div id="modal-summary" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="summary-title" hidden>
+        <div class="modal-sheet">
+          <div class="modal-sheet__header">
+            <div>
+              <p class="modal-kicker" id="summary-topic-kicker">Разбор сессии</p>
+              <h2 id="summary-title" class="modal-title">Итоги диалога</h2>
+            </div>
+            <button type="button" id="btn-close-summary" class="icon-btn" aria-label="Закрыть итоги">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+
+          <div id="summary-body" class="modal-sheet__body">
+            <!-- Populated dynamically -->
+          </div>
+
+          <div class="modal-sheet__footer">
+            <button type="button" id="btn-summary-home" class="btn btn--subtle">На главную</button>
+            <button type="button" id="btn-summary-new" class="btn btn--primary">Новый случайный диалог</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================
+           MODAL: iOS SAFARI INSTALL GUIDE
+           ================================================================ -->
+      <div id="modal-ios-install" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ios-install-title" hidden>
+        <div class="modal-sheet modal-sheet--narrow">
+          <div class="modal-sheet__header">
+            <h2 id="ios-install-title" class="modal-title">Установка на iPhone или iPad</h2>
+            <button type="button" id="btn-close-ios-install" class="icon-btn" aria-label="Закрыть инструкцию по установке">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+          <div class="modal-sheet__body">
+            <ol class="ios-steps">
+              <li>Нажмите кнопку <strong>Поделиться</strong> на панели инструментов Safari.</li>
+              <li>Прокрутите вниз и выберите <strong>На экран «Домой»</strong>.</li>
+              <li>Нажмите <strong>Добавить</strong>, чтобы запускать Parla на весь экран как приложение.</li>
+            </ol>
+          </div>
+          <div class="modal-sheet__footer">
+            <button type="button" id="btn-done-ios-install" class="btn btn--primary">Понятно</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Toast Notifications -->
+      <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

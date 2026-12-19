@@ -1,0 +1,6 @@
+{
+  "name": "Parla — AI Language Roleplay",
+  "description": "Personal zero-build Progressive Web App for foreign-language speaking practice through AI roleplay dialogues with voice input, inline corrections, and multi-provider failover.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

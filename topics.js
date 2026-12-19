@@ -512,3 +512,109 @@ export function normalizeSummaryResponse(parsedResult) {
     usefulExpressions,
   };
 }
+
+const HIGH_QUALITY_VOICE_RE = /\b(natural|neural|multilingual|online|premium|enhanced|siri)\b|^google\b/i;
+const NATURAL_NEURAL_RE = /\b(natural|neural|multilingual)\b/i;
+const PREMIUM_SIRI_RE = /\b(premium|siri)\b/i;
+const ENHANCED_RE = /\benhanced\b/i;
+const GOOGLE_VOICE_RE = /^google\b/i;
+const ONLINE_RE = /\bonline\b/i;
+const ROBOTIC_NOVELTY_RE =
+  /\b(espeak|festival|eloquence|compact|novelty|albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+const LEGACY_DESKTOP_RE =
+  /^microsoft\s+(david|zira|mark|hedda|stefan|irina|pavel|hortense|helena|elsa|maria|paulina|haruka|heami|helen|george|hazel|susan|catherine|james|linda|richard)\b/i;
+
+function normalizeLocale(lang) {
+  return String(lang || '').trim().toLowerCase().replace(/_/g, '-');
+}
+
+/**
+ * Returns true when a SpeechSynthesisVoice appears to be a modern neural or cloud voice.
+ * @param {{ name?: string, voiceURI?: string, localService?: boolean }} voice
+ * @returns {boolean}
+ */
+export function isHighQualityVoice(voice) {
+  if (!voice) return false;
+  const label = `${voice.name || ''} ${voice.voiceURI || ''}`;
+  return HIGH_QUALITY_VOICE_RE.test(voice.name || '') ||
+    HIGH_QUALITY_VOICE_RE.test(label) ||
+    voice.localService === false;
+}
+
+/**
+ * Scores a SpeechSynthesisVoice for a target BCP-47 locale so neural/cloud voices rank first.
+ * Returns -Infinity when the voice language does not match.
+ * @param {{ name?: string, lang?: string, voiceURI?: string, localService?: boolean }} voice
+ * @param {string} bcp47
+ * @returns {number}
+ */
+export function scoreSpeechVoice(voice, bcp47) {
+  if (!voice || !voice.lang) return -Infinity;
+  const target = normalizeLocale(bcp47);
+  const baseLang = target.split('-')[0];
+  const vLang = normalizeLocale(voice.lang);
+
+  let score = 0;
+  if (vLang === target) {
+    score += 40;
+  } else if (vLang === baseLang || vLang.startsWith(`${baseLang}-`)) {
+    score += 10;
+  } else {
+    return -Infinity;
+  }
+
+  const name = String(voice.name || '');
+  const label = `${name} ${voice.voiceURI || ''}`;
+
+  if (NATURAL_NEURAL_RE.test(label)) score += 120;
+  if (PREMIUM_SIRI_RE.test(label)) score += 110;
+  if (ENHANCED_RE.test(label)) score += 90;
+  if (GOOGLE_VOICE_RE.test(name)) score += 80;
+  if (ONLINE_RE.test(label)) score += 60;
+  if (voice.localService === false) score += 30;
+
+  if (ROBOTIC_NOVELTY_RE.test(label)) score -= 100;
+  if (LEGACY_DESKTOP_RE.test(name) && !/\b(natural|neural|online)\b/i.test(label)) {
+    score -= 25;
+  }
+
+  return score;
+}
+
+/**
+ * Filters and ranks available browser voices for a target BCP-47 locale.
+ * @param {Array<any>} voices
+ * @param {string} bcp47
+ * @returns {Array<any>}
+ */
+export function rankVoicesForLanguage(voices, bcp47) {
+  if (!Array.isArray(voices) || !voices.length) return [];
+  return voices
+    .map((voice) => ({ voice, score: scoreSpeechVoice(voice, bcp47) }))
+    .filter((entry) => Number.isFinite(entry.score))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(a.voice.name || '').localeCompare(String(b.voice.name || ''));
+    })
+    .map((entry) => entry.voice);
+}
+
+/**
+ * Selects the preferred voice by ID/name if available, otherwise returns the highest-ranked voice.
+ * @param {Array<any>} voices
+ * @param {string} bcp47
+ * @param {string} [preferredVoiceId]
+ * @returns {any | null}
+ */
+export function selectBestVoice(voices, bcp47, preferredVoiceId = '') {
+  const ranked = rankVoicesForLanguage(voices, bcp47);
+  if (!ranked.length) return null;
+
+  const pref = String(preferredVoiceId || '').trim();
+  if (pref) {
+    const matched = ranked.find((v) => (v.voiceURI || v.name) === pref || v.name === pref);
+    if (matched) return matched;
+  }
+
+  return ranked[0];
+}

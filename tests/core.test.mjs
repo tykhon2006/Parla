@@ -18,8 +18,10 @@ import {
   normalizeTopicResponse,
   normalizeTurnResponse,
   pickRandomSeedCategory,
+  rankVoicesForLanguage,
   resetTopicHistory,
   saveUsedTopic,
+  selectBestVoice,
 } from '../topics.js';
 
 test('parseLLMJson handles clean JSON, fenced JSON, stray prose, and malformed input', () => {
@@ -340,4 +342,41 @@ test('Groq GPT-OSS sends low reasoning_effort and hidden reasoning_format', asyn
   assert.deepEqual(capturedBody.response_format, { type: 'json_object' });
   assert.equal(res.ok, true);
   assert.equal(res.data.reply, 'Ciao!');
+});
+
+test('rankVoicesForLanguage and selectBestVoice prioritize neural and cloud voices', () => {
+  const voices = [
+    { name: 'Microsoft David Desktop', lang: 'en-US', voiceURI: 'david', localService: true },
+    { name: 'eSpeak English', lang: 'en-US', voiceURI: 'espeak-en', localService: true },
+    { name: 'Daniel (Basic)', lang: 'en-GB', voiceURI: 'daniel-gb', localService: true },
+    { name: 'Samantha (Enhanced)', lang: 'en_US', voiceURI: 'samantha-enh', localService: true },
+    { name: 'Google US English', lang: 'en-US', voiceURI: 'google-us', localService: false },
+    { name: 'Microsoft Aria Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'aria-natural', localService: false },
+    { name: 'Microsoft Katja Online (Natural) - German', lang: 'de-DE', voiceURI: 'katja-natural', localService: false },
+  ];
+
+  const ranked = rankVoicesForLanguage(voices, 'en-US');
+  assert.equal(ranked.some((v) => v.voiceURI === 'katja-natural'), false);
+  assert.equal(ranked[0].voiceURI, 'aria-natural');
+  assert.equal(ranked[ranked.length - 1].voiceURI, 'espeak-en');
+
+  // Google US English and Enhanced Apple voice both beat legacy Microsoft David Desktop
+  const idxGoogle = ranked.findIndex((v) => v.voiceURI === 'google-us');
+  const idxEnhanced = ranked.findIndex((v) => v.voiceURI === 'samantha-enh');
+  const idxDavid = ranked.findIndex((v) => v.voiceURI === 'david');
+  assert.ok(idxGoogle < idxDavid);
+  assert.ok(idxEnhanced < idxDavid);
+
+  // Explicit preferred voice overrides auto-ranking
+  assert.equal(selectBestVoice(voices, 'en-US', 'daniel-gb').voiceURI, 'daniel-gb');
+  // Unknown preferred voice falls back cleanly to top-ranked voice
+  assert.equal(selectBestVoice(voices, 'en-US', 'missing-voice').voiceURI, 'aria-natural');
+  assert.equal(selectBestVoice(voices, 'en-US', '').voiceURI, 'aria-natural');
+
+  // Exact locale ranks ahead of other regional variant with equal quality
+  const equalQuality = [
+    { name: 'Alex', lang: 'en-GB', voiceURI: 'alex-gb', localService: true },
+    { name: 'Alex', lang: 'en-US', voiceURI: 'alex-us', localService: true },
+  ];
+  assert.equal(selectBestVoice(equalQuality, 'en-US').voiceURI, 'alex-us');
 });

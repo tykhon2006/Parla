@@ -452,8 +452,18 @@
 
               <div class="field">
                 <div class="field__row-header">
-                  <span class="field__label" id="speed-group-label">Базовая скорость озвучки</span>
+                  <label for="select-voice" class="field__label">Голос озвучки</label>
                   <button type="button" id="btn-test-voice" class="text-link">Проверить голос</button>
+                </div>
+                <select id="select-voice" class="input-control"></select>
+                <p class="field__hint" id="voice-select-hint">
+                  Автовыбор отдаёт приоритет нейронным и облачным голосам (Natural, Online, Google, Enhanced).
+                </p>
+              </div>
+
+              <div class="field">
+                <div class="field__row-header">
+                  <span class="field__label" id="speed-group-label">Базовая скорость озвучки</span>
                 </div>
                 <div class="segmented" role="radiogroup" aria-labelledby="speed-group-label" id="speed-segmented">
                   <button type="button" class="segmented__btn" data-speed="0.75" role="radio" aria-checked="false">0.75x</button>

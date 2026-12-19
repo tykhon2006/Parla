@@ -20,10 +20,13 @@ import {
   buildSlidingWindowMessages,
   buildSummaryPrompt,
   generateRandomTopic,
+  isHighQualityVoice,
   loadTopicHistory,
   normalizeSummaryResponse,
   normalizeTurnResponse,
+  rankVoicesForLanguage,
   resetTopicHistory,
+  selectBestVoice,
 } from './topics.js';
 
 const STORAGE_KEY_SETTINGS = 'parla_settings_v1';
@@ -37,6 +40,7 @@ const DEFAULT_SETTINGS = {
   autoSpeak: true,
   windowSize: 8,
   theme: 'system', // 'system' | 'light' | 'dark'
+  voiceByLang: {},
 };
 
 function pluralizeRu(count, one, few, many) {
@@ -145,6 +149,8 @@ const el = {
   selectNativeLang: document.getElementById('select-native-lang'),
   cefrSegmented: document.getElementById('cefr-segmented'),
   cefrDescription: document.getElementById('cefr-description'),
+  selectVoice: document.getElementById('select-voice'),
+  voiceSelectHint: document.getElementById('voice-select-hint'),
   speedSegmented: document.getElementById('speed-segmented'),
   btnTestVoice: document.getElementById('btn-test-voice'),
   toggleAutospeak: document.getElementById('toggle-autospeak'),
@@ -214,6 +220,14 @@ function loadSettings() {
       theme: ['system', 'light', 'dark'].includes(parsed.theme)
         ? parsed.theme
         : DEFAULT_SETTINGS.theme,
+      voiceByLang:
+        parsed.voiceByLang && typeof parsed.voiceByLang === 'object' && !Array.isArray(parsed.voiceByLang)
+          ? Object.fromEntries(
+              Object.entries(parsed.voiceByLang).filter(
+                ([lang, id]) => typeof lang === 'string' && typeof id === 'string' && id.trim()
+              )
+            )
+          : {},
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -336,6 +350,9 @@ function initVoices() {
   if (!('speechSynthesis' in window)) return;
   const load = () => {
     speechVoices = window.speechSynthesis.getVoices() || [];
+    if (currentView === 'settings') {
+      populateVoiceSelect();
+    }
   };
   load();
   if (typeof window.speechSynthesis.addEventListener === 'function') {
@@ -345,20 +362,59 @@ function initVoices() {
   }
 }
 
+function formatVoiceLabel(voice) {
+  const tag = isHighQualityVoice(voice) ? ' · живой' : '';
+  return `${voice.name} (${voice.lang})${tag}`;
+}
+
+function populateVoiceSelect() {
+  if (!el.selectVoice) return;
+  if (!speechVoices.length) {
+    speechVoices = window.speechSynthesis?.getVoices?.() || [];
+  }
+
+  const langCode = settings.targetLangCode;
+  const ranked = rankVoicesForLanguage(speechVoices, langCode);
+
+  el.selectVoice.textContent = '';
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = ranked.length
+    ? `Автовыбор — ${formatVoiceLabel(ranked[0])}`
+    : 'Автовыбор (голос браузера по умолчанию)';
+  el.selectVoice.appendChild(autoOpt);
+
+  for (const voice of ranked) {
+    const opt = document.createElement('option');
+    opt.value = voice.voiceURI || voice.name;
+    opt.textContent = formatVoiceLabel(voice);
+    el.selectVoice.appendChild(opt);
+  }
+
+  const savedId = settings.voiceByLang?.[langCode] || '';
+  const hasSaved = savedId && Array.from(el.selectVoice.options).some((o) => o.value === savedId);
+  el.selectVoice.value = hasSaved ? savedId : '';
+
+  if (el.voiceSelectHint) {
+    if (ranked.length === 0) {
+      el.voiceSelectHint.textContent =
+        'Браузер ещё загружает голоса или для этого языка не установлены системные голоса.';
+    } else if (ranked.some(isHighQualityVoice)) {
+      el.voiceSelectHint.textContent =
+        `Доступно голосов: ${ranked.length}. Приоритет отдан нейронным и облачным голосам.`;
+    } else {
+      el.voiceSelectHint.textContent =
+        `Доступно голосов: ${ranked.length} (базовые). Для более естественной речи откройте сайт в Microsoft Edge (нейроголоса Natural) или установите улучшенные голоса в системе.`;
+    }
+  }
+}
+
 function findBestVoice(bcp47) {
   if (!speechVoices.length) {
     speechVoices = window.speechSynthesis?.getVoices?.() || [];
   }
-  const normalized = bcp47.toLowerCase();
-  const baseLang = normalized.split('-')[0];
-
-  const exact = speechVoices.find((v) => v.lang.toLowerCase() === normalized);
-  if (exact) return exact;
-
-  const prefix = speechVoices.find((v) => v.lang.toLowerCase().startsWith(`${baseLang}-`));
-  if (prefix) return prefix;
-
-  return speechVoices.find((v) => v.lang.toLowerCase() === baseLang) || null;
+  const preferredId = settings.voiceByLang?.[bcp47] || '';
+  return selectBestVoice(speechVoices, bcp47, preferredId);
 }
 
 function speakText(text, rateOverride = null) {
@@ -367,10 +423,12 @@ function speakText(text, rateOverride = null) {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     const target = getTargetLanguage();
-    utterance.lang = target.code;
     const matchedVoice = findBestVoice(target.code);
     if (matchedVoice) {
       utterance.voice = matchedVoice;
+      utterance.lang = matchedVoice.lang || target.code;
+    } else {
+      utterance.lang = target.code;
     }
     utterance.rate = rateOverride !== null ? rateOverride : settings.ttsRate;
     window.speechSynthesis.speak(utterance);
@@ -843,6 +901,7 @@ function renderSettings() {
   updateSegmentedButtons(el.cefrSegmented, 'data-cefr', settings.cefrLevel);
   el.cefrDescription.textContent = CEFR_LEVELS[settings.cefrLevel]?.ruGuidance || '';
 
+  populateVoiceSelect();
   updateSegmentedButtons(el.speedSegmented, 'data-speed', settings.ttsRate);
   el.toggleAutospeak.checked = settings.autoSpeak;
 
@@ -1488,6 +1547,20 @@ function bindEvents() {
     settings.targetLangCode = el.selectTargetLang.value;
     saveSettings();
     el.targetLangBcpHint.textContent = `Локаль речи: ${settings.targetLangCode}`;
+    populateVoiceSelect();
+  });
+
+  el.selectVoice.addEventListener('change', () => {
+    const selected = el.selectVoice.value;
+    if (!settings.voiceByLang || typeof settings.voiceByLang !== 'object') {
+      settings.voiceByLang = {};
+    }
+    if (selected) {
+      settings.voiceByLang[settings.targetLangCode] = selected;
+    } else {
+      delete settings.voiceByLang[settings.targetLangCode];
+    }
+    saveSettings();
   });
 
   el.selectNativeLang.addEventListener('change', () => {
@@ -1509,7 +1582,8 @@ function bindEvents() {
     if (!btn) return;
     settings.ttsRate = Number(btn.getAttribute('data-speed'));
     saveSettings();
-    updateSegmentedButtons(el.speedSegmented, 'data-speed', settings.ttsRate);
+    populateVoiceSelect();
+  updateSegmentedButtons(el.speedSegmented, 'data-speed', settings.ttsRate);
   });
 
   el.btnTestVoice.addEventListener('click', () => {
